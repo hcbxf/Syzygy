@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0+ */
 /*
- * Safe EL3 entry + WPS-key (GPIO 20) <1ms fast-return gate for ZTE G7615 V1 (ZX279132).
+ * Safe EL3 entry + WPS-key (GPIO 20) <1ms fast-return gate for ZTE G7615 V1 / G7615A (ZX279132).
  *
  * Calling convention from stock U-Boot `go 81000000 [arg]`:
  *   start.S branches here via `b save_boot_params` (NOT `bl`), so on entry:
@@ -13,7 +13,9 @@
  *   - `go 81000000`       (argc < 2)       : mode=0 (interactive U-Boot shell)
  *   - `go 81000000 wps`   (argv[1][0]=='w'): check WPS button (GPIO 20, bank1 bit4, active-low):
  *       * released (bit4 == 1) -> `mov x0, #0; ret` in <5us, zero side effects!
- *       * PRESSED  (bit4 == 0) -> light WPS green LED (GPIO 38), mode=1 (auto-start `httpd`)
+ *       * PRESSED  (bit4 == 0) -> mode=1 (auto-start `httpd`); G7615 V1 also lights
+ *                                  WPS green LED (GPIO 38), G7615A leaves its 74HC595 LED
+ *                                  to the C LED helper (never direct-drives GPIO 38).
  *   - `go 81000000 httpd` (argv[1][0]=='h'): mode=2 (auto-start `httpd 90` for automated tests)
  */
 
@@ -89,7 +91,9 @@ ENTRY(save_boot_params)
 	cmp	w5, w8
 	b.eq	.Lwps_fast_ret			/* bounced high -> glitch -> auto-directboot */
 
-	/* WPS is PRESSED (active-low == 0): immediately light WPS green LED (GPIO 38, bank2 bit6) */
+	/* WPS is PRESSED (active-low == 0): enter WPS recovery mode=1. */
+#ifndef CONFIG_TARGET_ZTE_G7615A
+	/* G7615 V1: immediately light WPS green LED (GPIO 38, bank2 bit6, active-low) */
 	mov	x4, #0x0080
 	movk	x4, #0x10d1, lsl #16
 	mov	w5, #(1 << 6)
@@ -97,6 +101,9 @@ ENTRY(save_boot_params)
 	ldrh	w6, [x4, #0x00]			/* DIR (+0x00) */
 	orr	w6, w6, w5
 	strh	w6, [x4, #0x00]
+#else
+	/* G7615A: WPS LED is on the 74HC595 (bit 3); NEVER direct-drive GPIO 38! */
+#endif
 	mov	w10, #1				/* mode=1 (WPS recovery -> auto-start httpd) */
 	b	.Lcontinue_boot
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * ZTE ZXHN G7615 V1 (ZX279132) Direct-Boot Engine (M6)
+ * ZTE ZXHN G7615 V1 / G7615A (ZX279132) Direct-Boot Engine (M6)
  *
  * - Captures & SHA-256-verifies ZX279132 EL3 PSCI 0.2 + GICv3 + 4-core BootROM
  *   wakeup runtime (11,984 B @ 0x88060f50 -> on-chip SRAM 0x00200000)
@@ -29,6 +29,7 @@
 #include <u-boot/sha256.h>
 #include "g7615_boot.h"
 #include "g7615_spinand.h"
+#include "g7615_led.h"
 
 #define ZX279132_STOCK_PSCI_SRC		0x88060f50UL
 #define ZX279132_PSCI_SRAM_DST		0x00200000UL
@@ -1555,12 +1556,11 @@ int g7615_boot_bundle_ram(const u8 *buf, u32 buf_len)
 	 *    (a) Quiesce U-Boot NPU/IDM DMA & ensure cold PHY/MDIO/TOPCRM ready
 	 *    (b) Ensure SPIFC idle & W25N02KVZEIR SR2 (ECC-E|BUF) clean
 	 *    (c) Initialize cold I2C0 (0x14f03000) 100kHz clk_div=0x3d + FIFO reset (fixes GN28L95 DDMI shift)
-	 *    (d) Turn OFF WPS green LED, kick WDT0..3, drain UART0 TX FIFO
+	 *    (d) Turn OFF WPS green LED (via board LED helper), kick WDT0..3, drain UART0 TX FIFO
 	 */
 	{
 		extern void zx_eth_prepare_for_linux(void);
 		void __iomem *i2c0 = (void __iomem *)0x14f03000UL;
-		void __iomem *gpio_b2 = (void __iomem *)(0x10d10000UL + 2UL * 0x40UL);
 		void __iomem *uart0 = (void __iomem *)0x10d0d000UL;
 		int u;
 
@@ -1572,7 +1572,7 @@ int g7615_boot_bundle_ram(const u8 *buf, u32 buf_len)
 			writel(BIT(7), i2c0 + 0x20);	/* ZX_I2C_RDCONF FIFO_RESET */
 			writel(BIT(7), i2c0 + 0x28);	/* ZX_I2C_STAT IRQ_ACK_CLEAR */
 		}
-		writew(BIT(6), gpio_b2 + 0x18);		/* WPS LED OFF (active-low SET) */
+		g7615_led_set_wps(false);		/* WPS LED OFF (GPIO38 or 74HC595) */
 		g7615_wdt_kick();
 		for (u = 0; u < 5000; u++) {
 			u32 fr = readl(uart0 + 0x14);
@@ -1953,7 +1953,11 @@ static int do_g7615boot(struct cmd_tbl *cmdtp, int flag, int argc,
 	if (argc < 2 || !strcmp(argv[1], "info")) {
 		struct g7615_bundle_info bi;
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		printf("G7615A M6 Direct-Boot:\n");
+#else
 		printf("G7615 M6 Direct-Boot Engine:\n");
+#endif
 		printf("  PSCI SRAM runtime : %s (sha256=%s)\n",
 		       g_psci_ready ? "VERIFIED" : "NOT READY", g_psci_sha_hex);
 		printf("  Upload RAM buffer : 0x%08lx (%lu MiB max)\n",
@@ -2028,7 +2032,11 @@ static int do_g7615boot(struct cmd_tbl *cmdtp, int flag, int argc,
 
 U_BOOT_CMD(
 	g7615boot, 4, 0, do_g7615boot,
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	"G7615A M6 direct-boot Linux (EL3 PSCI + G76B)",
+#else
 	"G7615 V1 M6 direct-boot Linux 7.3.4 (EL3 PSCI + G76B)",
+#endif
 	"info                      - show PSCI & RAM bundle status\n"
 	"g7615boot ram [addr [len]]- verify & direct-boot G76B from RAM (default 0x91000000)\n"
 	"g7615boot flash <off> [ml]- load & direct-boot G76B from SPI-NAND offset"

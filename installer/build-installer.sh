@@ -4,6 +4,9 @@
 #
 # Usage:
 #   ./installer/build-installer.sh <uimg-256k.bin> [output-elf]
+#
+# Optional environment:
+#   BOARD_NAME=G7615A BOARD_74HC595=1   build the G7615A-labelled variant
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,6 +14,8 @@ UIMG_BIN="${1:-${ROOT}/out/m619-universal-open-lan113-uimg.bin}"
 OUT_BIN="${2:-${ROOT}/out/g7615-install-uboot}"
 CC="${CROSS_COMPILE:-aarch64-linux-gnu-}gcc"
 STRIP="${CROSS_COMPILE:-aarch64-linux-gnu-}strip"
+BOARD_NAME="${BOARD_NAME:-G7615 V1}"
+BOARD_74HC595="${BOARD_74HC595:-0}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/syzygy-installer.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -50,6 +55,8 @@ PYEOF
 echo "=== [installer] Compiling static ARM64 binary with ${CC} ==="
 mkdir -p "$(dirname "$OUT_BIN")"
 "$CC" -static -Os -Wall -Wextra -Werror \
+  -DSYZYGY_BOARD_NAME="\"${BOARD_NAME}\"" \
+  -DSYZYGY_BOARD_74HC595="${BOARD_74HC595}" \
   -I"${WORK}" \
   -o "$OUT_BIN" \
   "${ROOT}/installer/g7615-install-uboot.c"

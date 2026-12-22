@@ -4,7 +4,7 @@
 
 本分支（`uboot`）存放 **Syzygy Open Boot Standard (SOBS) v1.0** 规范及参考实现 **`M6.19-OPEN`**（基于主线 `U-Boot v2025.01`）的**完整开源代码、一键构建脚本、原厂 root shell 一键免拆安装器源码、Web 恢复前端、Linux 配套工具与主机回归测试**。
 
-- **当前已实机验证支持机型（`ZX279132`）**：ZTE ZXHN G7615 V1（电信/联通）、中国移动 FTTR `HX5-FM1Pro`（`VID=155`）、中兴 `G301-XG`（`512 MiB` & `1 GiB` DDR）。
+- **当前支持机型（`ZX279132`）**：ZTE ZXHN G7615 V1（电信/联通）、ZTE G7615A（`VID=139`，16 位 `74HC595` LED；基于参考固件分析适配）、中国移动 FTTR `HX5-FM1Pro`（`VID=155`）、中兴 `G301-XG`（`512 MiB` & `1 GiB` DDR）。
 - **设计定位**：一套干净解耦、零磨损、无 OS 池路障（无 `bootmeta` 分区）、带三层硬件写围栏与双槽防砖机制的标准引导底座；其他 `ZX279132` / `ZX279133` 机型开发者可直接 fork 本分支，按 [`SPEC.md`](./SPEC.md) 修改板级头文件 [`syzygy_board_config.h`](./uboot-overlay/board/zte/zx279132_g7615/syzygy_board_config.h) 与网卡 PHY/启动链钩子快速适配出自己的 U-Boot。
 - **预编译成品下载**：如仅需直接刷机而不从源码编译，请前往 [`G7615V1` 分支](https://github.com/ASDguy9527/Syzygy/tree/G7615V1/uboot) 或 [Releases](https://github.com/ASDguy9527/Syzygy/releases)。
 
@@ -24,20 +24,24 @@
 │   └── index.html                   # 独立可读的 Web 恢复单页源码（编辑后自动 gzip -9 内嵌）
 ├── uboot-overlay/                   # 面向主线 U-Boot v2025.01 (6d41f0a3) 的干净叠加层
 │   ├── patches/
-│   │   └── 0001-zte-zx279132-kconfig-makefile.patch   # 仅 27 行上游 Kconfig/Makefile 接入补丁
+│   │   └── 0001-zte-zx279132-kconfig-makefile.patch   # 上游 Kconfig/Makefile 接入补丁（G7615 V1 / G7615A）
 │   ├── arch/arm/dts/zx279132-g7615-v1.dts
-│   ├── board/zte/zx279132_g7615/    # syzygy_board_config.h, g7615*.{c,h}, lowlevel_init.S, Kconfig, Makefile
+│   ├── arch/arm/dts/zx279132-g7615a.dts
+│   ├── board/zte/zx279132_g7615/    # syzygy_board_config.h, g7615*.{c,h}, g7615_led.c, lowlevel_init.S, Kconfig, Makefile
 │   ├── configs/zte_g7615_v1_defconfig
+│   ├── configs/zte_g7615a_defconfig
 │   ├── drivers/net/zte_zx279132_eth.c
 │   ├── drivers/serial/serial_zte_zx279132.c
-│   └── include/configs/zte_g7615_v1.h
+│   ├── include/configs/zte_g7615_v1.h
+│   ├── include/configs/zte_g7615a.h
+│   └── include/g7615_led.h
 ├── installer/
 │   ├── g7615-install-uboot.c        # 原厂 root shell 一键免拆双槽安装器源码
 │   └── build-installer.sh           # 将编出的 256 KiB uImage .bin 嵌入并静态编译 ARM64 安装器
 ├── tools/
 │   └── syzygy-bootctl               # Linux 侧读取 /chosen/syzygy,* 与零磨损热重启恢复脚本
 └── tests/
-    ├── test_m619_host.py            # 主机单测（gzip 还原、uImage 7 点 CRC32、G7615IP、动态围栏）
+    ├── test_m619_host.py            # 主机单测（gzip 还原、双机型 uImage 7 点 CRC32、G7615IP、动态围栏、74HC595 状态机、G7615A 静态检查）
     └── test_m618_cfg_pool.c         # 零磨损 mtd1 尾段 3 块配置池 6 项压力/坏块/防破坏仿真
 ```
 
@@ -54,7 +58,7 @@ sudo apt-get install -y \
   device-tree-compiler u-boot-tools python3 patch bc libssl-dev
 ```
 
-### 2. 一键编译（同时产出网页升级 `.bin` + 原厂 root shell 一键安装器）
+### 2. 一键编译（同时产出 G7615 V1 与 G7615A 的网页升级 `.bin` + 原厂 root shell 一键安装器）
 
 ```bash
 git clone -b uboot https://github.com/ASDguy9527/Syzygy.git syzygy-uboot
@@ -67,19 +71,26 @@ cd syzygy-uboot
 > UBOOT_SRC=/path/to/u-boot-v2025.01 JOBS=4 ./scripts/build.sh
 > ```
 
-### 3. 构建流水线与两份正式产物说明
+### 3. 构建流水线与四份正式产物说明
 
-`./scripts/build.sh` 按以下 6 步严格确定性执行，最终在 `out/` 目录下生成 **2 份正式产物** 与 `out/SHA256SUMS`：
+`./scripts/build.sh` 按以下 7 步严格确定性执行，最终在 `out/` 目录下生成 **4 份正式产物**（G7615 V1 原有产物名与行为保持不变）与 `out/SHA256SUMS`：
 
 | 产物文件 | 生成方式（源码链路） | 用途与刷入方式 |
 | :--- | :--- | :--- |
-| **`out/m619-universal-open-lan113-uimg-<YYYYMMDD>.bin`**<br>（`262,144 B` / `256 KiB` 0xFF 对齐 `uImage`） | `web/index.html` → `scripts/gen_web_gz.py` 生成确定性 `gzip -9` 头文件 `g7615_web_gz.h` → 叠加至主线 `U-Boot v2025.01` → `make zte_g7615_v1_defconfig` & `make u-boot.bin` → `mkimage -A arm64 -O u-boot -T standalone -C none -a 0x81000000 -e 0x81000000 -n G7615-M6.19-OPEN` → 严格校验 `<= 262,144 B` 并 0xFF 补齐至 256 KiB | **已装本系 U-Boot（M6.8+）的设备在线升级**：进入 U-Boot Web 恢复页（默认 `http://192.168.113.1/`）→ **Tab 2「升级不死 U-Boot」** → 上传该 `.bin` → 选择 **「双槽交替」**（可顺手修改恢复 IP）→ 点击升级并安全重启即可。 |
-| **`out/g7615-install-uboot-<YYYYMMDD>`**<br>（~968 KiB 静态 ARM64 ELF 可执行文件） | `installer/build-installer.sh` 校验上面刚编出的 `262,144 B` `.bin`（含 `M6.19-OPEN` 与 `SOBS-1.0` 标识）→ 转为 C 字节数组头文件 `m612_embedded.h` → 使用 `aarch64-linux-gnu-gcc -static -Os -Wall -Wextra -Werror` 静态编译 `installer/g7615-install-uboot.c` 并 `strip` | **原厂光猫首次免拆安装**：获取原厂 root shell 后将该文件上传到 `/tmp/g7615-install-uboot` 并 `chmod +x` → 先执行 `/tmp/g7615-install-uboot check` 只读预检 → 再执行 `/tmp/g7615-install-uboot --ip 192.168.113.1 --flash --reboot` 自动备份原厂 `mtd1` 并写入双槽不死 U-Boot（支持 `--rollback` 一键无损回退原厂）。 |
+| **`out/m619-universal-open-lan113-uimg-<YYYYMMDD>.bin`**<br>（`262,144 B` / `256 KiB` 0xFF 对齐 `uImage`） | `web/index.html` → `scripts/gen_web_gz.py` 生成确定性 `gzip -9` 头文件 `g7615_web_gz.h` → 叠加至主线 `U-Boot v2025.01` → `make zte_g7615_v1_defconfig` & `make u-boot.bin` → `mkimage -A arm64 -O u-boot -T standalone -C none -a 0x81000000 -e 0x81000000 -n G7615-M6.19-OPEN` → 严格校验 `<= 262,144 B` 并 0xFF 补齐至 256 KiB | **G7615 V1 已装本系 U-Boot（M6.8+）的设备在线升级**：进入 U-Boot Web 恢复页（默认 `http://192.168.113.1/`）→ **Tab 2「升级不死 U-Boot」** → 上传该 `.bin` → 选择 **「双槽交替」**（可顺手修改恢复 IP）→ 点击升级并安全重启即可。 |
+| **`out/g7615-install-uboot-<YYYYMMDD>`**<br>（~968 KiB 静态 ARM64 ELF 可执行文件） | `installer/build-installer.sh` 校验上面刚编出的 `262,144 B` `.bin`（含 `M6.19-OPEN` 与 `SOBS-1.0` 标识）→ 转为 C 字节数组头文件 `m612_embedded.h` → 使用 `aarch64-linux-gnu-gcc -static -Os -Wall -Wextra -Werror` 静态编译 `installer/g7615-install-uboot.c` 并 `strip` | **G7615 V1 原厂光猫首次免拆安装**：获取原厂 root shell 后将该文件上传到 `/tmp/g7615-install-uboot` 并 `chmod +x` → 先执行 `/tmp/g7615-install-uboot check` 只读预检 → 再执行 `/tmp/g7615-install-uboot --ip 192.168.113.1 --flash --reboot` 自动备份原厂 `mtd1` 并写入双槽不死 U-Boot（支持 `--rollback` 一键无损回退原厂）。 |
+| **`out/g7615a-universal-open-lan113-uimg-<YYYYMMDD>.bin`**<br>（`262,144 B` / `256 KiB` 0xFF 对齐 `uImage`） | 同一份通用 `gzip -9` 前端 `g7615_web_gz.h` → `make zte_g7615a_defconfig`（`CONFIG_TARGET_ZTE_G7615A=y`）& `make u-boot.bin` → `mkimage ... -n G7615A-M6.19-OPEN` → 严格校验 `<= 262,144 B` 并 0xFF 补齐至 256 KiB | **G7615A 在线升级**：进入 U-Boot Web 恢复页 → **Tab 2「升级不死 U-Boot」** → 上传该 G7615A 专用 `.bin` → 双槽升级并安全重启；界面与 `web/index.html` 保持通用 M6.19 版本。 |
+| **`out/g7615a-install-uboot-<YYYYMMDD>`**<br>（静态 ARM64 ELF 可执行文件） | 同 `installer/build-installer.sh`，额外传入 `BOARD_NAME=G7615A BOARD_74HC595=1`，校验并内嵌 G7615A `uImage` | **G7615A 原厂 root shell 首次免拆安装**：同样先执行 `check` 只读预检，再 `--ip 192.168.113.1 --flash --reboot`；自动备份原厂 `mtd1` 并写入双槽不死 U-Boot（支持 `--rollback`）。 |
+
+> **G7615A 安装提示**：G7615A 与 G7615 V1 共享 `mtd1` 分区布局，但安装器内置的 Stage 1 SHA-256 白名单来自 V1/HX5 实机样本。若 G7615A 原厂 Stage 1 哈希不在白名单中，请先运行只读 `check` 核对，确认后再按需使用 `--force-unknown-s1`。
 
 也可以在修改 `installer/g7615-install-uboot.c` 或替换自定义 `.bin` 后单独重建安装器：
 
 ```bash
 ./installer/build-installer.sh out/m619-universal-open-lan113-uimg.bin out/g7615-install-uboot
+# G7615A 专用安装器：
+BOARD_NAME=G7615A BOARD_74HC595=1 ./installer/build-installer.sh \
+  out/g7615a-universal-open-lan113-uimg.bin out/g7615a-install-uboot
 ```
 
 ---
@@ -89,8 +100,8 @@ cd syzygy-uboot
 - **修改 Web 恢复界面**：直接编辑 [`web/index.html`](./web/index.html)，重跑 `./scripts/build.sh` 即可自动 `gzip -9` 压缩内嵌（当前压缩后 `6.5 KiB`，整个 U-Boot 槽位余量 **`13 KiB+`**）。
 - **移植到其他中兴 `132` / `133` 机型（含 128 / 256 / 512 MiB NAND）**：
   1. 完整阅读标准规范 [`SPEC.md`](./SPEC.md)（特别是第 2 节围栏推导规则与第 8 节移植清单）。
-  2. 复制并修改单个板级配置头 [`uboot-overlay/board/zte/zx279132_g7615/syzygy_board_config.h`](./uboot-overlay/board/zte/zx279132_g7615/syzygy_board_config.h)（`SYZYGY_FENCE_MIN_OFF`、`SYZYGY_DEFAULT_KERNEL_SIZE`、`SYZYGY_KERNEL_DATA_GAP`、`SYZYGY_DEFAULT_NAND_MIB`、槽位偏移、配置池块号、按键与 LED GPIO）；所有内置分区表与写围栏均从该头文件自动派生，紧凑 `128 MiB` 颗粒会自动收敛默认表为 `kernel + ubi`。
-  3. 如新机型使用不同 SPI-NAND 颗粒或外置 2.5G PHY（如 `YT8821` / `ZX279051` / `EN8811H`），在 `g7615_spinand.c` 颗粒表与 `drivers/net/zte_zx279132_eth.c` 中补充对应初始化并在真机实测验证。
+  2. 复制并修改板级配置头 [`uboot-overlay/board/zte/zx279132_g7615/syzygy_board_config.h`](./uboot-overlay/board/zte/zx279132_g7615/syzygy_board_config.h)（`SYZYGY_FENCE_MIN_OFF`、`SYZYGY_DEFAULT_KERNEL_SIZE`、`SYZYGY_KERNEL_DATA_GAP`、`SYZYGY_DEFAULT_NAND_MIB`、槽位偏移、配置池块号、按键与 LED GPIO）；所有内置分区表与写围栏均从该头文件自动派生，紧凑 `128 MiB` 颗粒会自动收敛默认表为 `kernel + ubi`。G7615A 通过编译期 `CONFIG_TARGET_ZTE_G7615A` 复用同一板级代码，并在 [`g7615_led.c`](./uboot-overlay/board/zte/zx279132_g7615/g7615_led.c) / [`g7615_led.h`](./uboot-overlay/include/g7615_led.h) 中改用 16 位 `74HC595`（bit 3 = WPS、bit 10 = LAN1 2.5G，active-low）；新增 `defconfig`、DTS 与 `include/configs/zte_g7615a.h` 即可产出独立固件。
+  3. 如新机型使用不同 SPI-NAND 颗粒、LED 拓扑或外置 2.5G PHY（如 `YT8821` / `ZX279051` / `EN8811H`），在 `g7615_spinand.c` 颗粒表、`g7615_led.c` 与 `drivers/net/zte_zx279132_eth.c` 中补充对应初始化并在真机实测验证。
 
 ---
 

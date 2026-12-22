@@ -1,8 +1,8 @@
 /*
  * g7615-install-uboot.c — Universal One-Command Stock-Shell Dual-Slot Undying
- * U-Boot (M6.12+) Installer for ZTE G7615 V1 (ZX279132, Linux 4.19.136 stock).
+ * U-Boot (M6.12+) Installer for ZTE G7615 V1 / G7615A (ZX279132, stock Linux).
  *
- * Usage inside stock G7615 V1 root shell:
+ * Usage inside stock G7615 V1 / G7615A root shell:
  *   # 1. Read-only audit & dry-run (0 bytes written to Flash):
  *   /tmp/g7615-install-uboot --ip 192.168.113.1
  *
@@ -48,6 +48,13 @@
 #include <mtd/mtd-user.h>
 
 #include "m612_embedded.h"
+
+#ifndef SYZYGY_BOARD_NAME
+#define SYZYGY_BOARD_NAME "G7615 V1"
+#endif
+#ifndef SYZYGY_BOARD_74HC595
+#define SYZYGY_BOARD_74HC595 0
+#endif
 
 #define MTD0_DEV              "/dev/mtd0"
 #define MTD1_DEV              "/dev/mtd1"
@@ -699,7 +706,7 @@ static int analyze_mtd1_image(const uint8_t *mtd1, struct stage2_plan *plan)
 	}
 
 	/* Extract U-Boot banner for human diagnostics */
-	strlcpy(plan->banner, "(banner not found)", sizeof(plan->banner));
+	snprintf(plan->banner, sizeof(plan->banner), "%s", "(banner not found)");
 	for (uint32_t off = OFF_S2_CODE; off + 24 < 0xa0000U; off++) {
 		if (memcmp(mtd1 + off, "U-Boot 20", 9) == 0) {
 			size_t n = 0;
@@ -949,10 +956,15 @@ static void peek_hw_readonly(int *efuse_sec_out)
 	if (g != MAP_FAILED) {
 		uint16_t b1_data = *(volatile const uint16_t *)((const uint8_t *)g + 0x54);
 		uint16_t b2_data = *(volatile const uint16_t *)((const uint8_t *)g + 0x94);
-		printf("[HW] GPIO: WPS(bit4)=%d(%s) RESET(bit10)=%d(%s) WPS_LED_G(bit6)=%d\n",
+		printf("[HW] GPIO: WPS(bit4)=%d(%s) RESET(bit10)=%d(%s)",
 		       !!(b1_data & (1u << 4)),  (b1_data & (1u << 4))  ? "released" : "PRESSED",
-		       !!(b1_data & (1u << 10)), (b1_data & (1u << 10)) ? "released" : "PRESSED",
-		       !!(b2_data & (1u << 6)));
+		       !!(b1_data & (1u << 10)), (b1_data & (1u << 10)) ? "released" : "PRESSED");
+#if !SYZYGY_BOARD_74HC595
+		printf(" WPS_LED_G(bit6)=%d", !!(b2_data & (1u << 6)));
+#else
+		(void)b2_data;
+#endif
+		printf("\n");
 		munmap(g, 0x1000);
 	}
 	void *ef = mmap(NULL, 0x1000, PROT_READ, MAP_SHARED, fd, 0x14f11000UL);
@@ -1191,7 +1203,7 @@ static int do_rollback(const char *backup_path, const char *sim_file)
 static void print_usage(const char *prog)
 {
 	fprintf(stderr,
-		"G7615 V1 One-Command Dual-Slot Undying U-Boot Installer (embedded M6.19-OPEN)\n"
+		SYZYGY_BOARD_NAME " One-Command Dual-Slot Undying U-Boot Installer (embedded M6.19-OPEN)\n"
 		"Usage:\n"
 		"  %s [check] [--ip 192.168.<0..254>.1] [--dry-run | --flash] [--reboot]\n"
 		"     [--backup <path>] [--uimg <custom_uimg.bin>] [--force-unknown-s1]\n"
@@ -1274,7 +1286,7 @@ int main(int argc, char **argv)
 	const char *dev = is_sim ? sim_file : MTD1_DEV;
 
 	printf("======================================================================\n");
-	printf(" G7615 V1 One-Command Dual-Slot Undying U-Boot Installer (M6.19-OPEN)\n");
+	printf(" " SYZYGY_BOARD_NAME " One-Command Dual-Slot Undying U-Boot Installer (M6.19-OPEN)\n");
 	printf(" Mode: %s | Target Recovery IP: %u.%u.%u.%u%s\n",
 	       do_flash ? "FLASH (LIVE WRITE)" : "DRY-RUN (READ-ONLY)",
 	       target_ip[0], target_ip[1], target_ip[2], target_ip[3],

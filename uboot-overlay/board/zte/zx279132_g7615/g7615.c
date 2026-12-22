@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * ZTE ZXHN G7615 V1 (HW V1.3, VID=141, SoC ZX279132) minimal M1 board support
+ * ZTE ZXHN G7615 V1 (HW V1.3, VID=141) / G7615A (VID=139) board support
  */
 
 #include <command.h>
@@ -17,6 +17,7 @@
 #include <linux/sizes.h>
 #include "g7615_spinand.h"
 #include "g7615_boot.h"
+#include "g7615_led.h"
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -158,7 +159,11 @@ static void g7615_print_gpio_status(void)
 	int led_wps = g7615_gpio_get(G7615_GPIO_LED_WPS_G);
 	int led_pwr = g7615_gpio_get(G7615_GPIO_LED_POWER);
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	printf("G7615A Keys (act-low):\n");
+#else
 	printf("G7615 Keys (active-low):\n");
+#endif
 	printf("  RESET (GPIO %2u, dir=%d): raw=%d -> %s\n",
 	       G7615_GPIO_KEY_RESET, g7615_gpio_get_dir(G7615_GPIO_KEY_RESET),
 	       rst, rst ? "released" : "PRESSED");
@@ -168,7 +173,11 @@ static void g7615_print_gpio_status(void)
 	printf("  WLAN  (GPIO %2u, dir=%d): raw=%d -> %s\n",
 	       G7615_GPIO_KEY_WLAN, g7615_gpio_get_dir(G7615_GPIO_KEY_WLAN),
 	       wlan, wlan ? "released" : "PRESSED");
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	printf("G7615A 74HC595 LEDs:\n");
+#else
 	printf("G7615 LEDs (active-low):\n");
+#endif
 	printf("  WPS_G (GPIO %2u, dir=%d): raw=%d -> %s\n",
 	       G7615_GPIO_LED_WPS_G, g7615_gpio_get_dir(G7615_GPIO_LED_WPS_G),
 	       led_wps, led_wps ? "OFF" : "ON");
@@ -221,6 +230,7 @@ static void g7615_board_pinmux_fixup(void)
 int board_init(void)
 {
 	g7615_board_pinmux_fixup();
+	g7615_led_init();
 	return 0;
 }
 
@@ -255,8 +265,13 @@ int board_late_init(void)
 {
 	const struct g7615_nand_info *ni;
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	printf("G7615A (ZX279132, VID=139) " SYZYGY_UBOOT_VERSION " (EL%u, mode=%s)\n",
+	       current_el(), g7615_boot_mode_str());
+#else
 	printf("G7615 V1 (ZX279132, VID=141) Mainline U-Boot M6 Direct-Boot & Web Recovery (EL3 PSCI + Fenced SPI-NAND) ready (EL%u, mode=%s)\n",
 	       current_el(), g7615_boot_mode_str());
+#endif
 	g7615_wdt_kick();
 	g7615_print_gpio_status();
 
@@ -286,14 +301,26 @@ int board_late_init(void)
 
 	if (g_g7615_boot_mode == 1) {
 		g7615_set_recovery_reason("wps_key");
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		printf("G7615A: WPS held at boot -> auto-launching Web Recovery (`httpd`)!\n");
+#else
 		printf("G7615: WPS key held at boot -> auto-launching Web Recovery (`httpd`)!\n");
+#endif
 		env_set("bootcmd", "httpd");
 	} else if (g_g7615_boot_mode == 2) {
 		g7615_set_recovery_reason("forced_httpd_arg");
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		printf("G7615A: forced `httpd` arg -> auto-launching Web Recovery (`httpd 90`)!\n");
+#else
 		printf("G7615: forced `httpd` boot arg -> auto-launching Web Recovery (`httpd 90`)!\n");
+#endif
 		env_set("bootcmd", "httpd 90");
 	} else if (g_g7615_boot_mode == 3) {
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		printf("G7615A: auto-directboot -> launching `g7615boot auto`!\n");
+#else
 		printf("G7615: auto-directboot mode -> launching `g7615boot auto`!\n");
+#endif
 		env_set("bootcmd", "g7615boot auto");
 	} else {
 		g7615_set_recovery_reason("manual_shell");
@@ -323,7 +350,11 @@ static int do_g7615key(struct cmd_tbl *cmdtp, int flag, int argc,
 		if (sec == 0 || sec > 60)
 			sec = 5;
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		printf("Watch G7615A keys for %lu s (Ctrl-C to stop)...\n", sec);
+#else
 		printf("Watching G7615 keys for %lu s (Ctrl-C to stop)...\n", sec);
+#endif
 		prev_rst = g7615_gpio_get(G7615_GPIO_KEY_RESET);
 		prev_wps = g7615_gpio_get(G7615_GPIO_KEY_WPS);
 		prev_wlan = g7615_gpio_get(G7615_GPIO_KEY_WLAN);
@@ -364,13 +395,36 @@ static int do_g7615key(struct cmd_tbl *cmdtp, int flag, int argc,
 	return 0;
 }
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+U_BOOT_CMD(
+	g7615key, 3, 0, do_g7615key,
+	"read G7615A physical buttons (Reset/WPS/WLAN) & GPIO state",
+	"         - print current GPIO state\n"
+	"g7615key watch [sec] - live watch button press/release (default 5s)"
+);
+#else
 U_BOOT_CMD(
 	g7615key, 3, 0, do_g7615key,
 	"read G7615 V1 physical buttons (Reset/WPS/WLAN) & LED GPIO state",
 	"         - print current GPIO state\n"
 	"g7615key watch [sec] - live watch button press/release (default 5s)"
 );
+#endif
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+static int do_g7615led(struct cmd_tbl *cmdtp, int flag, int argc,
+		       char *const argv[])
+{
+	printf("g7615led: disabled on G7615A (74HC595 auto-driven)\n");
+	return CMD_RET_FAILURE;
+}
+
+U_BOOT_CMD(
+	g7615led, 2, 0, do_g7615led,
+	"disabled on G7615A (74HC595 auto-driven)",
+	""
+);
+#else
 static int do_g7615led(struct cmd_tbl *cmdtp, int flag, int argc,
 		       char *const argv[])
 {
@@ -431,3 +485,4 @@ U_BOOT_CMD(
 	"control G7615 V1 LEDs (wps/power, active-low)",
 	"<wps|power> <on|off|toggle|blink>"
 );
+#endif

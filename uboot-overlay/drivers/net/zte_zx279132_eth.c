@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * ZTE ZXHN G7615 V1 (SoC ZX279132, VID=141) All-Port Bare-Metal NPU/IDM Ethernet Driver
+ * ZTE ZXHN G7615 V1 (VID=141) / G7615A (VID=139, SoC ZX279132) All-Port Bare-Metal NPU/IDM Ethernet Driver
  *
  * Supports ALL 4 physical LAN ports simultaneously:
  *   - lan1 (2.5GbE): XMAC1 (hw_port=6), XPCS1, UNI SerDes1, RTL8221B @ MDIO0 C45 addr 0x1
@@ -23,6 +23,7 @@
 #include <linux/bitops.h>
 #include <linux/delay.h>
 #include <linux/string.h>
+#include "g7615_led.h"
 
 /* ==================== SoC MMIO Base Addresses ==================== */
 #define TOPCRM_BASE		0x10e10000UL
@@ -62,20 +63,10 @@
 #define HW_PORT_LAN4		4U	/* SMAC3, PHY 0xd */
 #define HW_PORT_LAN1_2G5	6U	/* XMAC1, RTL8221B @ C45 0x1 */
 
-/* G7615 V1 (VID=141 & VID=117) 2.5G port LED: GPIO 37 (bank2.5), active-low.
- * Use ONLY hardware-atomic SET (+0x18) / CLEAR (+0x1c) writes so sibling Bank 2
- * power/reset GPIOs (OP_TXPOWER_ON, WIFI_1DOT8V, PHY_RST, LED_WPS_G, LED_WLAN)
- * are never touched by RMW! */
-#define ZX_GPIO_BANK2_DIR	0x10d10080UL
-#define ZX_GPIO_BANK2_SET	0x10d10098UL
-#define ZX_GPIO_BANK2_CLEAR	0x10d1009cUL
-#define G7615_LED_2G5_MASK	((u16)BIT(5))
-
-static inline void zx_led_2g5_set(bool on)
-{
-	writew(G7615_LED_2G5_MASK,
-	       (void __iomem *)(on ? ZX_GPIO_BANK2_CLEAR : ZX_GPIO_BANK2_SET));
-}
+/* LAN1 2.5G LED:
+ *   G7615 V1: direct GPIO 37 (bank2.5, active-low; atomic SET/CLEAR writes only).
+ *   G7615A : 74HC595 bit 10 via the shared board LED helper.
+ */
 
 static inline void rmw32(ulong addr, u32 clr, u32 set)
 {
@@ -524,17 +515,13 @@ static void zx_rtl8221b_init(void)
 	}
 	zx_mdio_c45_modify(a, 1, 0x0000, BIT(11), 0);
 	/* Program full verified RTL8221B LED regs (matching live Linux 7.3.4) +
-	 * ensure front-panel LED_2.5GPHY (GPIO 37 = bank2.5) is configured as output */
+	 * configure the front-panel LAN1 2.5G LED as output via the board helper */
 	zx_mdio_c45_write(a, 31, 0xd032, 0x00a7);
 	zx_mdio_c45_write(a, 31, 0xd034, 0x0004);
 	zx_mdio_c45_write(a, 31, 0xd036, 0x0020);
 	zx_mdio_c45_write(a, 31, 0xd040, 0x001f);
 	zx_mdio_c45_write(a, 31, 0xd044, 0x00fe);
-	if (!(readw((void __iomem *)ZX_GPIO_BANK2_DIR) & G7615_LED_2G5_MASK)) {
-		zx_led_2g5_set(false);
-		writew(readw((void __iomem *)ZX_GPIO_BANK2_DIR) | G7615_LED_2G5_MASK,
-		       (void __iomem *)ZX_GPIO_BANK2_DIR);
-	}
+	g7615_led_lan1_dir_init();
 }
 
 static bool zx_rtl8221b_poll(int *speed, bool *full_duplex, bool *is_2500)
@@ -807,7 +794,7 @@ static inline void zx_led_2g5_activity(struct zx_eth_priv *priv)
 
 	if ((long)(now - priv->lan1_led_ms) >= 60L) {
 		priv->lan1_led_on = !priv->lan1_led_on;
-		zx_led_2g5_set(priv->lan1_led_on);
+		g7615_led_set_lan1(priv->lan1_led_on);
 		priv->lan1_led_ms = now;
 	}
 }
@@ -1126,7 +1113,7 @@ static void zx_sync_all_ports(struct zx_eth_priv *priv, bool verbose)
 		}
 		if (!priv->lan1_led_on) {
 			priv->lan1_led_on = true;
-			zx_led_2g5_set(true);
+			g7615_led_set_lan1(true);
 		}
 		mask |= BIT(HW_PORT_LAN1_2G5);
 	} else {
@@ -1137,7 +1124,7 @@ static void zx_sync_all_ports(struct zx_eth_priv *priv, bool verbose)
 			priv->lan1_up = false;
 		}
 		priv->lan1_led_on = false;
-		zx_led_2g5_set(false);
+		g7615_led_set_lan1(false);
 		if (verbose)
 			printf("  lan1 (2.5G XMAC1, hw=6): down\n");
 	}
@@ -1442,7 +1429,7 @@ static int zx_eth_recv(struct udevice *dev, int flags, uchar **packetp)
 			if (priv->lan1_up && !priv->lan1_led_on &&
 			    (long)(get_timer(0) - priv->lan1_led_ms) >= 120L) {
 				priv->lan1_led_on = true;
-				zx_led_2g5_set(true);
+				g7615_led_set_lan1(true);
 			}
 			return -EAGAIN;
 		}
@@ -1591,8 +1578,13 @@ static int do_g7615net(struct cmd_tbl *cmdtp, int flag, int argc,
 			return CMD_RET_FAILURE;
 	}
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	printf("G7615A All-Port Ethernet Status (engine=%s, DMA=0x%08x NC):\n",
+	       priv->engine_ready ? "READY" : "off", ZX_DMA_BASE);
+#else
 	printf("G7615 V1 All-Port Ethernet Status (engine=%s, DMA=0x%08x NC):\n",
 	       priv->engine_ready ? "READY" : "off", ZX_DMA_BASE);
+#endif
 	zx_sync_all_ports(priv, true);
 
 	id1 = zx_mdio_c45_read(g_lan1_phy_addr, 1, 0x0002);
@@ -1623,6 +1615,10 @@ static int do_g7615net(struct cmd_tbl *cmdtp, int flag, int argc,
 
 U_BOOT_CMD(
 	g7615net, 2, 0, do_g7615net,
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	"init/inspect all 4 G7615A Ethernet ports (2.5G lan1 + 3x1G lan2..4)",
+#else
 	"init/inspect all 4 G7615 V1 Ethernet ports (2.5G lan1 + 3x1G lan2..4)",
+#endif
 	""
 );

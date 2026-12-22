@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * ZTE ZXHN G7615 V1 (ZX279132) Bare-Metal Web Recovery Server (`httpd`)
+ * ZTE ZXHN G7615 V1 / G7615A (ZX279132) Bare-Metal Web Recovery Server (`httpd`)
  *
  * Pure-RAM M3 milestone:
  *   - Responds to ARP, ICMP Echo (ping from PC), and HTTP/1.1 over TCP:80
@@ -9,7 +9,8 @@
  *     (up to 64 MiB, strictly below 0x90000000 DMA arena), strips MIME headers
  *     and boundary cleanly, and computes hardware-verified SHA-256
  *   - Zero Flash writes in M3 (worst case: power cycle restores untouched system)
- *   - WPS green LED (GPIO 38) blinks slowly when idle, fast during upload
+ *   - WPS green LED (GPIO 38 on V1, 74HC595 bit 3 on G7615A) blinks slowly when
+ *     idle and fast during upload
  */
 
 #include <command.h>
@@ -27,6 +28,7 @@
 #include <u-boot/sha256.h>
 #include "g7615_spinand.h"
 #include "g7615_boot.h"
+#include "g7615_led.h"
 
 extern void zx_eth_poll_links(void);
 
@@ -42,7 +44,6 @@ extern void zx_eth_poll_links(void);
 #define HTTPD_RESP_BUF_SZ	8192
 
 #define G7615_GPIO_BASE		SYZYGY_GPIO_BASE
-#define G7615_GPIO_LED_WPS	SYZYGY_GPIO_LED_WPS
 #define G7615_GPIO_KEY_RESET	SYZYGY_GPIO_KEY_RESET
 #define G7615_GPIO_KEY_WPS	SYZYGY_GPIO_KEY_WPS
 #define G7615_GPIO_KEY_WLAN	SYZYGY_GPIO_KEY_WLAN
@@ -139,18 +140,6 @@ static int httpd_gpio_get(unsigned int gpio)
 	ulong bank = G7615_GPIO_BASE + (ulong)(gpio >> 4) * 0x40UL;
 
 	return !!(readw((void __iomem *)(bank + 0x14)) & BIT(gpio & 0xf));
-}
-
-static void httpd_gpio_set_led(unsigned int gpio, bool on)
-{
-	ulong bank = G7615_GPIO_BASE + (ulong)(gpio >> 4) * 0x40UL;
-	u16 mask = BIT(gpio & 0xf);
-	u16 dir;
-
-	/* Active-low: on -> CLEAR (+0x1c), off -> SET (+0x18) */
-	writew(mask, (void __iomem *)(bank + (on ? 0x1c : 0x18)));
-	dir = readw((void __iomem *)bank);
-	writew(dir | mask, (void __iomem *)bank);
 }
 
 /* ==================== Byte Order & Checksums ==================== */
@@ -919,6 +908,7 @@ static void handle_http_headers(struct httpd_ctx *h, struct tcp_conn *c,
 			 "{\"spec\":\"SOBS-" SYZYGY_SPEC_VERSION "\","
 			 "\"uboot_version\":\"" SYZYGY_UBOOT_VERSION "\","
 			 "\"board\":\"" SYZYGY_BOARD_MODEL "\","
+			 "\"vid\":%u,"
 			 "\"version\":\"%s\","
 			 "\"layout\":\"%s\","
 			 "\"boot_mode\":\"%s\","
@@ -930,13 +920,13 @@ static void handle_http_headers(struct httpd_ctx *h, struct tcp_conn *c,
 			 "\"bootmeta\":%s,"
 			 "\"flash\":%s,"
 			 "\"last_upload\":%s}\n",
-			 PLAIN_VERSION, g7615_nand_parts_active_name(), g7615_boot_mode_str(), g7615_recovery_reason_str(),
+			 SYZYGY_BOARD_VID, PLAIN_VERSION, g7615_nand_parts_active_name(), g7615_boot_mode_str(), g7615_recovery_reason_str(),
 			 ipb[0], ipb[1], ipb[2], ipb[3],
 			 h->http_reqs, h->arp_replies, h->icmp_replies, h->dhcp_replies,
 			 httpd_gpio_get(G7615_GPIO_KEY_RESET) ? "up" : "PRESSED",
 			 httpd_gpio_get(G7615_GPIO_KEY_WPS) ? "up" : "PRESSED",
 			 httpd_gpio_get(G7615_GPIO_KEY_WLAN) ? "up" : "PRESSED",
-			 httpd_gpio_get(G7615_GPIO_LED_WPS) ? "OFF" : "ON",
+			 g7615_led_wps_is_on() ? "ON" : "OFF",
 			 g7615_psci_is_ready() ? "true" : "false",
 			 phy_str,
 			 bm_json, fl_json, up_json);
@@ -1275,15 +1265,40 @@ static void handle_http_headers(struct httpd_ctx *h, struct tcp_conn *c,
 				target[k] = tp[k];
 		}
 		if (!strcmp(target, "mtd1-uboot")) {
-			doff = 0x00000000U; dlen = dmax = SYZYGY_MTD1_SIZE; fname = "g7615-mtd1-uboot-3m.bin";
+			doff = 0x00000000U; dlen = dmax = SYZYGY_MTD1_SIZE;
+#ifdef CONFIG_TARGET_ZTE_G7615A
+			fname = "g7615a-mtd1-uboot.bin";
+#else
+			fname = "g7615-mtd1-uboot-3m.bin";
+#endif
 		} else if (!strcmp(target, "mtd3-paramtag")) {
-			doff = 0x00500000U; dlen = dmax = 0x00400000U; fname = "g7615-mtd3-paramtag-4m.bin";
+			doff = 0x00500000U; dlen = dmax = 0x00400000U;
+#ifdef CONFIG_TARGET_ZTE_G7615A
+			fname = "g7615a-mtd3-paramtag.bin";
+#else
+			fname = "g7615-mtd3-paramtag-4m.bin";
+#endif
 		} else if (!strcmp(target, "mtd4-wlan")) {
-			doff = 0x00700000U; dlen = dmax = 0x00600000U; fname = "g7615-wlan-cu-ct-6m.bin";
+			doff = 0x00700000U; dlen = dmax = 0x00600000U;
+#ifdef CONFIG_TARGET_ZTE_G7615A
+			fname = "g7615a-wlan-cu-ct.bin";
+#else
+			fname = "g7615-wlan-cu-ct-6m.bin";
+#endif
 		} else if (!strcmp(target, "factory-13m")) {
-			doff = 0x00000000U; dlen = dmax = SYZYGY_FENCE_MIN_OFF; fname = "g7615-factory-locked.bin";
+			doff = 0x00000000U; dlen = dmax = SYZYGY_FENCE_MIN_OFF;
+#ifdef CONFIG_TARGET_ZTE_G7615A
+			fname = "g7615a-factory-13m.bin";
+#else
+			fname = "g7615-factory-locked.bin";
+#endif
 		} else if (!strcmp(target, "m6-slot")) {
-			doff = SYZYGY_UBOOT_SLOT_A_OFF; dlen = dmax = SYZYGY_UBOOT_REGION_SIZE; fname = "g7615-m6-uboot-slot.bin";
+			doff = SYZYGY_UBOOT_SLOT_A_OFF; dlen = dmax = SYZYGY_UBOOT_REGION_SIZE;
+#ifdef CONFIG_TARGET_ZTE_G7615A
+			fname = "g7615a-m6-slot-768k.bin";
+#else
+			fname = "g7615-m6-uboot-slot.bin";
+#endif
 		} else if (target[0] && g7615_nand_find_part(target)) {
 			const struct g7615_nand_part *pt = g7615_nand_find_part(target);
 			doff = pt->offset;
@@ -1291,7 +1306,11 @@ static void handle_http_headers(struct httpd_ctx *h, struct tcp_conn *c,
 			dlen = (q && strstr(q, "len=")) ? (u32)hextoul(strstr(q, "len=") + 4, NULL) : pt->size;
 			if (dlen > G7615_DUMP_MAX) dlen = G7615_DUMP_MAX;
 			if (dlen > dmax) dlen = dmax;
+#ifdef CONFIG_TARGET_ZTE_G7615A
+			fname = "g7615a-part.bin";
+#else
 			fname = "g7615-part-dump.bin";
+#endif
 		} else if (q && strstr(q, "off=") && strstr(q, "len=")) {
 			doff = (u32)hextoul(strstr(q, "off=") + 4, NULL);
 			dlen = (u32)hextoul(strstr(q, "len=") + 4, NULL);
@@ -1301,7 +1320,11 @@ static void handle_http_headers(struct httpd_ctx *h, struct tcp_conn *c,
 				return;
 			}
 			dmax = (u32)(G7615_NAND_TOTAL_SIZE - doff);
+#ifdef CONFIG_TARGET_ZTE_G7615A
+			fname = "g7615a-raw.bin";
+#else
 			fname = "g7615-raw-dump.bin";
+#endif
 		} else {
 			const char *err = "{\"ok\":false,\"error\":\"unknown dump target\"}\n";
 
@@ -1544,7 +1567,11 @@ static void handle_http_headers(struct httpd_ctx *h, struct tcp_conn *c,
 	}
 
 	if (!strcmp(method, "POST") && !strcmp(path, "/reboot")) {
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		const char *msg = "{\"ok\":true,\"msg\":\"Rebooting G7615A...\"}\n";
+#else
 		const char *msg = "{\"ok\":true,\"msg\":\"Rebooting G7615 V1...\"}\n";
+#endif
 
 		conn_start_resp(h, c, "200 OK", "application/json", msg, strlen(msg), true);
 		return;
@@ -2304,8 +2331,13 @@ static int do_httpd(struct cmd_tbl *cmdtp, int flag, int argc,
 	h->my_ip = ip.s_addr;
 	memcpy(ipb, &h->my_ip, 4);
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	printf("G7615A Web Recovery (`httpd`) listening on http://%u.%u.%u.%u:%u\n",
+	       ipb[0], ipb[1], ipb[2], ipb[3], HTTPD_PORT);
+#else
 	printf("G7615 V1 Web Recovery (`httpd`) listening on http://%u.%u.%u.%u:%u\n",
 	       ipb[0], ipb[1], ipb[2], ipb[3], HTTPD_PORT);
+#endif
 	printf("  Upload buffer: 0x%08lx (max 192 MiB, pure RAM | dump scratch 0x89000000)\n",
 	       HTTPD_UPLOAD_ADDR);
 	if (timeout_ms)
@@ -2380,7 +2412,7 @@ static int do_httpd(struct cmd_tbl *cmdtp, int flag, int argc,
 		/* Blink WPS green LED: 100ms during upload, 500ms idle */
 		if ((now - last_led_ms) >= (h->upload_busy ? 100UL : 500UL)) {
 			led_on = !led_on;
-			httpd_gpio_set_led(G7615_GPIO_LED_WPS, led_on);
+			g7615_led_set_wps(led_on);
 			last_led_ms = now;
 		}
 
@@ -2388,7 +2420,7 @@ static int do_httpd(struct cmd_tbl *cmdtp, int flag, int argc,
 			u8 slot = (u8)h->do_boot_slot;
 			printf("httpd: Flash Slot %c Direct-Boot requested via Web UI!\n", slot ? 'B' : 'A');
 			h->do_boot_slot = -1;
-			httpd_gpio_set_led(G7615_GPIO_LED_WPS, false);
+			g7615_led_set_wps(false);
 			g7615_boot_slot(slot);
 			printf("httpd: Flash Slot %c boot failed; staying in Web Recovery!\n", slot ? 'B' : 'A');
 		}
@@ -2396,7 +2428,7 @@ static int do_httpd(struct cmd_tbl *cmdtp, int flag, int argc,
 		if (h->do_boot_ram && now >= h->boot_ram_at_ms) {
 			printf("httpd: Pure-RAM Direct-Boot requested via Web UI!\n");
 			h->do_boot_ram = false;
-			httpd_gpio_set_led(G7615_GPIO_LED_WPS, false);
+			g7615_led_set_wps(false);
 			g7615_boot_bundle_ram((const u8 *)HTTPD_UPLOAD_ADDR, h->upload_size);
 			printf("httpd: direct-boot returned error; staying in Web Recovery!\n");
 		}
@@ -2415,7 +2447,7 @@ static int do_httpd(struct cmd_tbl *cmdtp, int flag, int argc,
 
 		if (h->do_reboot && now >= h->reboot_at_ms) {
 			printf("httpd: reboot requested via Web UI\n");
-			httpd_gpio_set_led(G7615_GPIO_LED_WPS, false);
+			g7615_led_set_wps(false);
 			mdelay(50);
 			reset_cpu();
 		}
@@ -2433,12 +2465,16 @@ static int do_httpd(struct cmd_tbl *cmdtp, int flag, int argc,
 		}
 	}
 
-	httpd_gpio_set_led(G7615_GPIO_LED_WPS, false);
+	g7615_led_set_wps(false);
 	return 0;
 }
 
 U_BOOT_CMD(
 	httpd, 2, 0, do_httpd,
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	"start G7615A Web Recovery HTTP server (pure RAM)",
+#else
 	"start G7615 V1 Web Recovery HTTP server (pure RAM)",
+#endif
 	"[timeout_sec] - listen on http://<ipaddr>:80 (default: forever)"
 );

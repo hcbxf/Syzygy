@@ -2,7 +2,12 @@
 /*
  * Syzygy Open Boot Standard (SOBS v1.0) — Board & Platform Profile Header
  *
- * Target Family: ZTE ZX279132 (132s) — G7615 V1 / HX5-FM1Pro / G301-XG
+ * Target Family: ZTE ZX279132 (132s) — G7615 V1 / G7615A / HX5-FM1Pro / G301-XG
+ *
+ * G7615A (VID=139) shares the G7615 V1 platform layout, keys and
+ * SPI-NAND map, but replaces the direct WPS/LAN1 LED GPIOs with a 16-bit
+ * 74HC595 shift register (GPIO49=data, GPIO47=clock, GPIO50=latch,
+ * GPIO55=aux, GPIO65=OE).  Select CONFIG_TARGET_ZTE_G7615A for that board.
  *
  * Porting Guide (for other ZTE ZX279132 / ZX279133 devices):
  *   1. Inspect stock `/proc/mtd` on the target device.
@@ -21,8 +26,27 @@
 #define SYZYGY_UBOOT_VERSION		"M6.19-OPEN"
 #define SYZYGY_SPEC_VERSION		"1.0"
 #define SYZYGY_SOC_NAME			"zx279132"
-#define SYZYGY_BOARD_MODEL		"ZTE G7615 V1 (ZX279132)"
 #define SYZYGY_DEFAULT_LAYOUT_NAME	"prod-single-104"
+
+#ifdef CONFIG_TARGET_ZTE_G7615A
+#define SYZYGY_BOARD_SHORT_NAME		"G7615A"
+#define SYZYGY_BOARD_DISPLAY_NAME	"G7615A"
+#define SYZYGY_BOARD_MODEL		"ZTE G7615A (ZX279132)"
+#define SYZYGY_BOARD_DTS_MODEL		"ZTE G7615A (ZX279132)"
+#define SYZYGY_BOARD_VID		139U
+#define SYZYGY_BOARD_PLATFORM_DESC	"G7615A (ZX279132, VID=139)"
+#define SYZYGY_NAND_DOC_MODEL		"W25N02GV"
+#define SYZYGY_LED_74HC595		1
+#else
+#define SYZYGY_BOARD_SHORT_NAME		"G7615"
+#define SYZYGY_BOARD_DISPLAY_NAME	"G7615 V1"
+#define SYZYGY_BOARD_MODEL		"ZTE G7615 V1 (ZX279132)"
+#define SYZYGY_BOARD_DTS_MODEL		"ZTE ZXHN G7615 V1 (ZX279132)"
+#define SYZYGY_BOARD_VID		141U
+#define SYZYGY_BOARD_PLATFORM_DESC	"G7615 V1 (ZX279132, VID=141)"
+#define SYZYGY_NAND_DOC_MODEL		"W25N02KVZEIR"
+#define SYZYGY_LED_74HC595		0
+#endif
 
 /* ==================== SPI-NAND Geometry & Hardware Fence ==================== */
 #define SYZYGY_NAND_PAGE_SIZE		2048U
@@ -91,7 +115,27 @@
 #define SYZYGY_GPIO_KEY_WLAN		1U
 #define SYZYGY_GPIO_KEY_WPS		20U
 #define SYZYGY_GPIO_KEY_RESET		26U
+
+/* Legacy/direct LED GPIOs on G7615 V1 & G7615A status display */
 #define SYZYGY_GPIO_LED_WPS		38U
 #define SYZYGY_GPIO_LED_POWER		50U
+#define SYZYGY_GPIO_LED_LAN1_2G5	37U
+
+#ifdef CONFIG_TARGET_ZTE_G7615A
+/*
+ * G7615A 74HC595 LED shift register (active-low outputs):
+ *   bit 3  = WPS green LED
+ *   bit 10 = LAN1 2.5G link/activity LED
+ *   initial state 0x7fff (all LEDs off)
+ */
+#define SYZYGY_LED_WPS_74HC595_BIT	3U
+#define SYZYGY_LED_LAN1_74HC595_BIT	10U
+#define SYZYGY_74HC595_GPIO_DATA	49U
+#define SYZYGY_74HC595_GPIO_CLK		47U
+#define SYZYGY_74HC595_GPIO_LATCH	50U
+#define SYZYGY_74HC595_GPIO_AUX		55U
+#define SYZYGY_74HC595_GPIO_OE		65U
+#define SYZYGY_74HC595_INIT_STATE	0x7fffU
+#endif
 
 #endif /* __SYZYGY_BOARD_CONFIG_H__ */

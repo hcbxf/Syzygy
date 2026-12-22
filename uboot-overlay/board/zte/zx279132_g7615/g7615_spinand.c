@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * ZTE ZXHN G7615 V1 (ZX279132) Bare-Metal Hardware-Fenced SPI-NAND Driver (`spifc @ 0x10d0f000`)
+ * ZTE ZXHN G7615 V1 / G7615A (ZX279132) Bare-Metal Hardware-Fenced SPI-NAND Driver (`spifc @ 0x10d0f000`)
  *
  * Register layout & warm-PIO sequence verified on live 192.168.188.1 (`g7615-warm-spifc`):
  *   - Inherits stock U-Boot clocks, pinmux, chip-select & TIMING (0x00000889)
@@ -24,6 +24,7 @@
 #include <u-boot/sha256.h>
 #include <u-boot/crc.h>
 #include "g7615_spinand.h"
+#include "g7615_led.h"
 
 #define SPIFC_BASE		0x10d0f000UL
 #define SPIFC_VERSION		0x00
@@ -55,10 +56,6 @@
 #define SPINAND_CMD_PROG_EXEC	0x10
 #define SPINAND_CMD_BLK_ERASE	0xd8
 #define SPINAND_CMD_DIE_SEL	0xc2
-
-/* WPS green LED (GPIO 38, active-low) for flashing progress feedback */
-#define G7615_GPIO_BASE		0x10d10000UL
-#define G7615_GPIO_LED_WPS	38
 
 static struct g7615_nand_info g_nand;
 static u8 g_cur_die = 0xff;
@@ -96,7 +93,7 @@ static inline void bbt_set(u32 blk, bool bad)
 	}
 }
 
-/* Verified G7615 V1 (256 MiB W25N02KVZEIR) flash layout & permanent write-protection map */
+/* Verified G7615 V1 / G7615A (256 MiB) flash layout & permanent write-protection map */
 static const struct g7615_nand_part g_g7615_parts[] = {
 	{ "stock-stage1-uboot", 0x00000000U, SYZYGY_UBOOT_SLOT_A_OFF, "LOCKED",
 	  "Stage-1 + Stock U-Boot + Flash Patch (PERMANENTLY LOCKED)" },
@@ -128,15 +125,10 @@ static inline void spifc_wr(u32 reg, u32 val)
 	writel(val, (void __iomem *)(SPIFC_BASE + reg));
 }
 
+/* WPS green LED for flashing progress feedback (direct GPIO or 74HC595) */
 static void nand_led_set(bool on)
 {
-	ulong bank = G7615_GPIO_BASE + (ulong)(G7615_GPIO_LED_WPS >> 4) * 0x40UL;
-	u16 mask = BIT(G7615_GPIO_LED_WPS & 0xf);
-	u16 dir;
-
-	writew(mask, (void __iomem *)(bank + (on ? 0x1c : 0x18)));
-	dir = readw((void __iomem *)bank);
-	writew(dir | mask, (void __iomem *)bank);
+	g7615_led_set_wps(on);
 }
 
 /* Controller-level PIO transaction with PERMANENT hardware write fence */
@@ -2909,8 +2901,13 @@ static int do_g7615nand(struct cmd_tbl *cmdtp, int flag, int argc,
 		unsigned int cnt = 0, i;
 		const struct g7615_nand_part *parts = g7615_nand_get_parts(&cnt);
 
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		printf("G7615A SPI-NAND (M5 PERMANENT HARDWARE FENCE [0x%08x..0x%08x)):\n",
+		       G7615_FENCE_MIN_OFF, g7615_nand_fence_max_off());
+#else
 		printf("G7615 V1 SPI-NAND (M5 PERMANENT HARDWARE FENCE [0x%08x..0x%08x)):\n",
 		       G7615_FENCE_MIN_OFF, g7615_nand_fence_max_off());
+#endif
 		printf("  SPIFC @ 0x%08lx: ver=0x%08x timing=0x%08x\n",
 		       SPIFC_BASE, info->spifc_ver, info->spifc_timing);
 		printf("  Chip: %s | ID=%02x:%02x:%02x | %u MiB (blk=%u KiB, page=%u B, oob=%u B)\n",
@@ -3037,9 +3034,15 @@ static int do_g7615nand(struct cmd_tbl *cmdtp, int flag, int argc,
 	if (!strcmp(argv[1], "parts")) {
 		unsigned int cnt = 0, i;
 		const struct g7615_nand_part *p = g7615_nand_get_parts(&cnt);
+#ifdef CONFIG_TARGET_ZTE_G7615A
+		printf("G7615A Parts (%s seq=%u, %u entries):\n",
+		       g7615_nand_parts_is_custom() ? "custom-G76P" : "default",
+		       g7615_nand_parts_seq(), cnt);
+#else
 		printf("G7615 Partitions (%s seq=%u, %u entries):\n",
 		       g7615_nand_parts_is_custom() ? "custom-G76P" : "default",
 		       g7615_nand_parts_seq(), cnt);
+#endif
 		for (i = 0; i < cnt; i++)
 			printf("  [%2u] %-16s 0x%08x..0x%08x (%4u KiB) %-14s\n",
 			       i, p[i].name, p[i].offset, p[i].offset + p[i].size,
@@ -3101,7 +3104,11 @@ static int do_g7615nand(struct cmd_tbl *cmdtp, int flag, int argc,
 
 U_BOOT_CMD(
 	g7615nand, 6, 0, do_g7615nand,
+#ifdef CONFIG_TARGET_ZTE_G7615A
+	"inspect/verify/fence-test G7615A SPI-NAND (W25N02GV @ 0x10d0f000)",
+#else
 	"inspect/verify/fence-test G7615 V1 SPI-NAND (W25N02KVZEIR @ 0x10d0f000)",
+#endif
 	"info                  - probe SPI-NAND ID, ECC & permanent write-fence map\n"
 	"g7615nand test-fence            - verify 3-layer fence blocks all locked regions (0 writes)\n"
 	"g7615nand verify-boot           - read-only SHA-256 of block0, 2.5MiB boot & 768KiB M5 slot\n"

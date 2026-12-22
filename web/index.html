@@ -38,7 +38,7 @@ th{background:#1c2128;color:#79c0ff}
 <body>
 <div class="w">
 <h1>Syzygy Open Boot (M6.19) — ZTE ZX279132 零磨损不死 U-Boot</h1>
-<div class="sub">标准 FIT / UBI / sysupgrade 引导 · 零磨损配置池 (mtd1尾3块) · 全4口 2.5G/1G + DHCP · 动态硬件写保护围栏</div>
+<div class="sub"><span id="bid" style="color:#58a6ff;font-weight:600">机型 / VID 读取中...</span><br>标准 FIT / UBI / sysupgrade 引导 · 零磨损配置池 (mtd1尾3块) · 全4口 2.5G/1G + DHCP · 动态硬件写保护围栏</div>
 
 <div class="tabs">
   <button class="tab on" onclick="sw(0,this)">1. 启动与状态</button>
@@ -201,9 +201,11 @@ function updateUploadHint(u){
 async function st(){
   const d=await(await fetch('/status')).json();
   $('stout').textContent=JSON.stringify(d,null,2);
+  $('bid').textContent=`${d.board||'?'} · VID=${d.vid??'?'}`;
   const bm=d.bootmeta||{},sa=bm.slot_a||{};
   if(d.ip&&!$('ip3').value){const ps=d.ip.split('.');if(ps.length===4)$('ip3').value=ps[2];}
   $('kv').innerHTML=
+    `<div><b>设备型号 / 硬件 VID</b>${d.board||'?'} | VID=${d.vid??'?'}</div>`+
     `<div><b>恢复 IP / LAN1 PHY</b>${d.ip} | ${d.lan1_phy||''}</div>`+
     `<div><b>当前布局 / 进入原因</b>${d.layout} / ${d.recovery_reason}</div>`+
     `<div><b>零磨损配置池 (mtd1 尾)</b>好块 ${bm.cfg_good_blks??'?'}/3 (seq=${bm.seq||0}, 开机0写入)</div>`+

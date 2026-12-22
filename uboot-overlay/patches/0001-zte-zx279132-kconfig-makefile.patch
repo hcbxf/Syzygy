@@ -2,12 +2,20 @@ diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
 index 7282c412..25bccb4e 100644
 --- a/arch/arm/Kconfig
 +++ b/arch/arm/Kconfig
-@@ -2144,6 +2144,14 @@ config TARGET_PRESIDIO_ASIC
+@@ -2144,6 +2144,22 @@ config TARGET_PRESIDIO_ASIC
  	select ARM64
  	select GICV2
  
 +config TARGET_ZTE_G7615_V1
 +	bool "Support ZTE ZXHN G7615 V1 (ZX279132)"
++	select ARM64
++	select DM
++	select DM_SERIAL
++	select OF_CONTROL
++	select SERIAL_ZTE_ZX279132
++
++config TARGET_ZTE_G7615A
++	bool "Support ZTE G7615A (ZX279132)"
 +	select ARM64
 +	select DM
 +	select DM_SERIAL
@@ -29,11 +37,12 @@ diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
 index 6ad59aee..844ef708 100644
 --- a/arch/arm/dts/Makefile
 +++ b/arch/arm/dts/Makefile
-@@ -1278,6 +1278,7 @@ endif
+@@ -1278,6 +1278,8 @@ endif
  
  dtb-$(CONFIG_TARGET_EA_LPC3250DEVKITV2) += lpc3250-ea3250.dtb
  
 +dtb-$(CONFIG_TARGET_ZTE_G7615_V1) += zx279132-g7615-v1.dtb
++dtb-$(CONFIG_TARGET_ZTE_G7615A) += zx279132-g7615a.dtb
  dtb-$(CONFIG_ARCH_QEMU) += qemu-arm.dtb qemu-arm64.dtb
  
  dtb-$(CONFIG_TARGET_CORSTONE1000) += corstone1000-mps3.dtb \
@@ -46,10 +55,10 @@ index 576cd2d5..f7ea92fe 100644
  	  SoCs.
  
 +config ZTE_ZX279132_ETH
-+	bool "ZTE ZX279132 (G7615 V1) all-port NPU/IDM Ethernet support"
++	bool "ZTE ZX279132 (G7615 V1/G7615A) all-port NPU/IDM Ethernet support"
 +	depends on DM_ETH
 +	help
-+	  Bare-metal polling Ethernet driver for ZTE G7615 V1 (ZX279132)
++	  Bare-metal polling Ethernet driver for ZTE G7615 V1/G7615A (ZX279132)
 +	  supporting both the 2.5GbE port (XMAC1/RTL8221B) and all 3x 1GbE
 +	  LAN ports (SMAC1..3).
 +

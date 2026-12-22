@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Syzygy Open Boot Standard (SOBS v1.0) — One-Command Reproducible Build
 #
-# Produces BOTH official deliverables directly from open-source code:
-#   1) out/m619-universal-open-lan113-uimg-<STAMP>.bin  (256 KiB Web UI online-upgrade uImage)
-#   2) out/g7615-install-uboot-<STAMP>                  (static ARM64 root-shell one-command installer)
+# Produces BOTH official deliverables for BOTH board profiles directly from
+# open-source code:
+#   G7615 V1:
+#     1) out/m619-universal-open-lan113-uimg-<STAMP>.bin  (256 KiB Web UI online-upgrade uImage)
+#     2) out/g7615-install-uboot-<STAMP>                  (static ARM64 root-shell one-command installer)
+#   G7615A (VID=139, 74HC595 LEDs):
+#     3) out/g7615a-universal-open-lan113-uimg-<STAMP>.bin
+#     4) out/g7615a-install-uboot-<STAMP>
 #
 # Environment overrides:
 #   UBOOT_SRC=/path/to/u-boot-v2025.01   Reuse an existing clean U-Boot v2025.01 checkout (offline mode)
@@ -22,6 +27,7 @@ UBOOT_TAG="v2025.01"
 UBOOT_REPO="${UBOOT_REPO:-https://source.denx.de/u-boot/u-boot.git}"
 WORK_SRC="${ROOT}/build/u-boot-src"
 WORK_BLD="${ROOT}/build/u-boot-out"
+WORK_BLD_A="${ROOT}/build/u-boot-out-g7615a"
 OUT="${ROOT}/out"
 
 for tool in "${CROSS_COMPILE}gcc" mkimage dtc bison flex python3 patch; do
@@ -33,7 +39,7 @@ done
 
 mkdir -p "${ROOT}/build" "$OUT"
 
-echo "=== [1/6] Preparing clean mainline U-Boot ${UBOOT_TAG} source tree ==="
+echo "=== [1/7] Preparing clean mainline U-Boot ${UBOOT_TAG} source tree ==="
 if [ -n "${UBOOT_SRC:-}" ]; then
   echo "Using UBOOT_SRC=${UBOOT_SRC} -> syncing clean working copy into ${WORK_SRC}"
   rm -rf "$WORK_SRC"
@@ -54,7 +60,7 @@ else
   git -C "$WORK_SRC" clean -fdx
 fi
 
-echo "=== [2/6] Applying 27-line upstream hook patch & Syzygy board overlay ==="
+echo "=== [2/7] Applying upstream hook patch & Syzygy board overlay ==="
 patch -d "$WORK_SRC" -p1 < "${ROOT}/uboot-overlay/patches/0001-zte-zx279132-kconfig-makefile.patch"
 cp -a "${ROOT}/uboot-overlay/arch/." "${WORK_SRC}/arch/"
 cp -a "${ROOT}/uboot-overlay/board/." "${WORK_SRC}/board/"
@@ -62,11 +68,11 @@ cp -a "${ROOT}/uboot-overlay/configs/." "${WORK_SRC}/configs/"
 cp -a "${ROOT}/uboot-overlay/drivers/." "${WORK_SRC}/drivers/"
 cp -a "${ROOT}/uboot-overlay/include/." "${WORK_SRC}/include/"
 
-echo "=== [3/6] Generating deterministic gzip -9 Web Recovery UI header ==="
+echo "=== [3/7] Generating deterministic gzip -9 Web Recovery UI header ==="
 WEB_GZ_H="${WORK_SRC}/board/zte/zx279132_g7615/g7615_web_gz.h"
 python3 "${ROOT}/scripts/gen_web_gz.py" "${ROOT}/web/index.html" "$WEB_GZ_H"
 
-echo "=== [4/6] Building mainline U-Boot 2025.01 (M6.19-OPEN, -j${JOBS}) ==="
+echo "=== [4/7] Building mainline U-Boot 2025.01 (G7615 V1, M6.19-OPEN, -j${JOBS}) ==="
 rm -rf "$WORK_BLD"
 mkdir -p "$WORK_BLD"
 make -C "$WORK_SRC" O="$WORK_BLD" CROSS_COMPILE="$CROSS_COMPILE" zte_g7615_v1_defconfig
@@ -90,15 +96,45 @@ dd if=/dev/zero bs=262144 count=1 2>/dev/null | tr '\000' '\377' > "$UIMG_LATEST
 dd if="${OUT}/m619-unpadded.uimg" of="$UIMG_LATEST" conv=notrunc 2>/dev/null
 cp "$UIMG_LATEST" "$UIMG_DATED"
 
-echo "=== [5/6] Building static ARM64 one-command root-shell installer ==="
+echo "=== [5/7] Building mainline U-Boot 2025.01 (G7615A, M6.19-OPEN, -j${JOBS}) ==="
+rm -rf "$WORK_BLD_A"
+mkdir -p "$WORK_BLD_A"
+make -C "$WORK_SRC" O="$WORK_BLD_A" CROSS_COMPILE="$CROSS_COMPILE" zte_g7615a_defconfig
+make -C "$WORK_SRC" O="$WORK_BLD_A" CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" u-boot.bin
+
+cp "${WORK_BLD_A}/u-boot.bin" "${OUT}/g7615a-raw.bin"
+mkimage -A arm64 -O u-boot -T standalone -C none -a 0x81000000 -e 0x81000000 \
+  -n 'G7615A-M6.19-OPEN' -d "${OUT}/g7615a-raw.bin" "${OUT}/g7615a-unpadded.uimg"
+
+A_SZ="$(stat -c %s "${OUT}/g7615a-unpadded.uimg")"
+A_FREE="$((262144 - A_SZ))"
+echo "=== G7615A M6.19-OPEN SIZE: ${A_SZ} B / 262144 B (HEADROOM: ${A_FREE} B) ==="
+if [ "$A_SZ" -gt 262144 ]; then
+  echo "FATAL: G7615A uImage exceeds 256 KiB slot limit (${A_SZ} > 262144)!" >&2
+  exit 1
+fi
+
+A_UIMG_DATED="${OUT}/g7615a-universal-open-lan113-uimg-${STAMP}.bin"
+A_UIMG_LATEST="${OUT}/g7615a-universal-open-lan113-uimg.bin"
+dd if=/dev/zero bs=262144 count=1 2>/dev/null | tr '\000' '\377' > "$A_UIMG_LATEST"
+dd if="${OUT}/g7615a-unpadded.uimg" of="$A_UIMG_LATEST" conv=notrunc 2>/dev/null
+cp "$A_UIMG_LATEST" "$A_UIMG_DATED"
+
+echo "=== [6/7] Building static ARM64 one-command root-shell installers ==="
 INST_DATED="${OUT}/g7615-install-uboot-${STAMP}"
 INST_LATEST="${OUT}/g7615-install-uboot"
 CROSS_COMPILE="$CROSS_COMPILE" "${ROOT}/installer/build-installer.sh" "$UIMG_LATEST" "$INST_LATEST"
 cp "$INST_LATEST" "$INST_DATED"
 
+A_INST_DATED="${OUT}/g7615a-install-uboot-${STAMP}"
+A_INST_LATEST="${OUT}/g7615a-install-uboot"
+CROSS_COMPILE="$CROSS_COMPILE" BOARD_NAME="G7615A" BOARD_74HC595=1 \
+  "${ROOT}/installer/build-installer.sh" "$A_UIMG_LATEST" "$A_INST_LATEST"
+cp "$A_INST_LATEST" "$A_INST_DATED"
+
 if [ "${SKIP_TESTS:-0}" -ne 1 ]; then
-  echo "=== [6/6] Running host verification & zero-wear cfg pool simulator ==="
-  python3 "${ROOT}/tests/test_m619_host.py" "$WEB_GZ_H" "$UIMG_LATEST" "${ROOT}/tests/test_m618_cfg_pool.c"
+  echo "=== [7/7] Running host verification & zero-wear cfg pool simulator ==="
+  python3 "${ROOT}/tests/test_m619_host.py" "$WEB_GZ_H" "$UIMG_LATEST" "${ROOT}/tests/test_m618_cfg_pool.c" "$A_UIMG_LATEST"
 fi
 
 (
@@ -106,6 +142,8 @@ fi
   sha256sum \
     "$(basename "$UIMG_DATED")" \
     "$(basename "$INST_DATED")" \
+    "$(basename "$A_UIMG_DATED")" \
+    "$(basename "$A_INST_DATED")" \
     > SHA256SUMS
 )
 echo "=== BUILD COMPLETE: ${OUT} ==="

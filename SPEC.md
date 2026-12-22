@@ -1,6 +1,6 @@
 # Syzygy Open Boot Standard (SOBS) v1.0
 
-> **Reference Implementation**: `M6.19-OPEN` (Mainline U-Boot 2025.01, ZTE `ZX279132` — G7615 V1 / HX5-FM1Pro / G301-XG)
+> **Reference Implementation**: `M6.19-OPEN` (Mainline U-Boot 2025.01, ZTE `ZX279132` — G7615 V1 / G7615A / HX5-FM1Pro / G301-XG)
 > **Board Config Header**: [`syzygy_board_config.h`](uboot-overlay/board/zte/zx279132_g7615/syzygy_board_config.h)
 > **Linux Companion CLI**: [`tools/syzygy-bootctl`](tools/syzygy-bootctl)
 
@@ -43,7 +43,10 @@ When porting SOBS v1.0 to a new ZTE `ZX279132` / `ZX279133` board:
 | Platform | SoC | Immutable Platform Zone `[0, FENCE_MIN)` | `FENCE_MIN` | OS Pool (256 MiB NAND) | `FENCE_MAX` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **G7615 V1 / HX5-FM1Pro / G301-XG** *(Reference)* | `ZX279132` | `u-boot`(3M) + `others`(2M) + `parameter tags`(2M) + `wlan`(2M) + `wlan_ext`(4M) | `0x00d00000` (13 MiB) | `242 MiB` `[0x00d00000..0x0ff00000)` | `0x0ff00000` |
+| **G7615A (VID=139)** *(Reference)* | `ZX279132` | Same map as G7615 V1 | `0x00d00000` (13 MiB) | `242 MiB` `[0x00d00000..0x0ff00000)` | `0x0ff00000` |
 | **G7615 V2** *(Reference Example)* | `ZX279133` | `u-boot`(3M) + `others`(2M) + `parameter tags`(2M) + `wlan`(2M) + `usercfg`(8M) + `preplugin`(6M) | `0x01700000` (23 MiB) | `232 MiB` `[0x01700000..0x0ff00000)` | `0x0ff00000` |
+
+> **G7615A LED topology**: WPS green LED and LAN1 2.5G LED are driven through a 16-bit `74HC595` shift register with active-low outputs (`bit 3` = WPS, `bit 10` = LAN1 2.5G, initial state `0x7fff`; GPIO49=data, GPIO47=clock, GPIO50=latch, GPIO55=aux, GPIO65=OE). The shared LED helper [`g7615_led.c`](uboot-overlay/board/zte/zx279132_g7615/g7615_led.c) keeps direct GPIO38/37 control on G7615 V1 and routes all WPS/LAN1 updates through the shift register on `CONFIG_TARGET_ZTE_G7615A`.
 
 ### 2.3 Reference `mtd1` (`u-boot`, 3 MiB) Sub-Layout (`ZX279132`)
 
@@ -183,6 +186,7 @@ To adapt `M6.19-OPEN` to another ZTE `ZX279132` or `ZX279133` model:
 
 1. **Copy & Edit [`syzygy_board_config.h`](uboot-overlay/board/zte/zx279132_g7615/syzygy_board_config.h)**:
    - Set `SYZYGY_SOC_NAME`, `SYZYGY_BOARD_MODEL`, `SYZYGY_FENCE_MIN_OFF` (derived from stock `/proc/mtd`), `SYZYGY_DEFAULT_KERNEL_SIZE` (e.g. `12 MiB` or `16 MiB`), `SYZYGY_KERNEL_DATA_GAP` (`0` on new boards; `1 MiB` on G7615 V1 for legacy ZWRT DTS compatibility), `SYZYGY_DEFAULT_NAND_MIB`, `SYZYGY_UBOOT_SLOT_{A,B}_OFF`, `SYZYGY_CFG_{MIN,MAX}_BLK`, `SYZYGY_WARM_COOKIE_ADDR`, and key/LED GPIOs. All built-in partition presets derive their offsets automatically from these macros, and compact (`<= 128 MiB`) chips collapse the default layout cleanly to `kernel + ubi`.
+   - For a new board identity, add a compile-time `CONFIG_TARGET_*` profile (defconfig, DTS, `include/configs/<name>.h`) and board branches like `CONFIG_TARGET_ZTE_G7615A`; route LEDs through [`g7615_led.c`](uboot-overlay/board/zte/zx279132_g7615/g7615_led.c) / [`g7615_led.h`](uboot-overlay/include/g7615_led.h) instead of open-coded GPIO writes.
 2. **Verify SPI-NAND Chip Entry**:
    - Check JEDEC ID & 2-plane / ECC layout in `g7615_spinand.c` (`g_nand_chips[]`). Dynamic `FENCE_MAX` automatically adapts to 128 MiB / 256 MiB / 512 MiB chip sizes.
 3. **Verify Ethernet / 2.5G PHY Driver**:
