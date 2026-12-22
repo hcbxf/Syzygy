@@ -257,7 +257,7 @@ struct g7615_lan_ip_cfg {
 
 volatile struct g7615_lan_ip_cfg g_g7615_lan_ip_cfg = {
 	.magic = { 'G', '7', '6', '1', '5', 'I', 'P', '\0' },
-	.ip = { 192, 168, 113, 1 },
+	.ip = { SYZYGY_DEFAULT_RECOVERY_IP_OCTETS },
 	.reserved = { 0, 0, 0, 0 },
 };
 

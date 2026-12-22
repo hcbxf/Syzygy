@@ -2849,7 +2849,7 @@ static int do_g7615ip(struct cmd_tbl *cmdtp, int flag, int argc, char *const arg
 
 	if (argc < 2) {
 		printf("Current LAN IP: %s (use: g7615ip 192.168.<0..254>.1)\n",
-		       env_get("ipaddr") ?: "192.168.113.1");
+		       env_get("ipaddr") ?: SYZYGY_DEFAULT_RECOVERY_IP_STR);
 		return CMD_RET_SUCCESS;
 	}
 	p = argv[1];

@@ -4,10 +4,10 @@
  *
  * Usage inside stock G7615 V1 / G7615A root shell:
  *   # 1. Read-only audit & dry-run (0 bytes written to Flash):
- *   /tmp/g7615-install-uboot --ip 192.168.113.1
+ *   /tmp/g7615-install-uboot [--ip 192.168.<0..254>.1]
  *
  *   # 2. One-command backup + flash + full 3 MiB verification (+ optional --reboot):
- *   /tmp/g7615-install-uboot --ip 192.168.113.1 --flash --reboot
+ *   /tmp/g7615-install-uboot [--ip 192.168.<0..254>.1] --flash --reboot
  *
  *   # 3. Rollback to stock using auto-created backup (never touches [0x0..0x60000)):
  *   /tmp/g7615-install-uboot --rollback /tmp/mtd1-stock-backup.bin
@@ -54,6 +54,13 @@
 #endif
 #ifndef SYZYGY_BOARD_74HC595
 #define SYZYGY_BOARD_74HC595 0
+#endif
+#ifndef SYZYGY_DEFAULT_RECOVERY_IP_STR
+#if SYZYGY_BOARD_74HC595
+#define SYZYGY_DEFAULT_RECOVERY_IP_STR "192.168.1.1"
+#else
+#define SYZYGY_DEFAULT_RECOVERY_IP_STR "192.168.113.1"
+#endif
 #endif
 
 #define MTD0_DEV              "/dev/mtd0"
@@ -1210,7 +1217,7 @@ static void print_usage(const char *prog)
 		"  %s --rollback <backup_3m.bin>\n"
 		"\n"
 		"Defaults:\n"
-		"  --ip      192.168.113.1\n"
+		"  --ip      " SYZYGY_DEFAULT_RECOVERY_IP_STR "\n"
 		"  mode      check / --dry-run (read-only audit; pass --flash to write Flash)\n"
 		"  --backup  /tmp/mtd1-stock-backup.bin\n"
 		"\n"
@@ -1223,7 +1230,7 @@ static void print_usage(const char *prog)
 
 int main(int argc, char **argv)
 {
-	const char *ip_str = "192.168.113.1";
+	const char *ip_str = SYZYGY_DEFAULT_RECOVERY_IP_STR;
 	const char *backup_path = "/tmp/mtd1-stock-backup.bin";
 	const char *custom_uimg_path = NULL;
 	const char *rollback_path = NULL;

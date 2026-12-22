@@ -5,8 +5,8 @@
 #define CFG_SYS_SDRAM_BASE	0x80000000
 
 #define CFG_EXTRA_ENV_SETTINGS \
-	"ipaddr=192.168.113.1\0" \
-	"serverip=192.168.113.108\0" \
+	"ipaddr=192.168.1.1\0" \
+	"serverip=192.168.1.108\0" \
 	"netmask=255.255.255.0\0" \
 	"ethaddr=00:d0:d0:61:62:63\0"
 

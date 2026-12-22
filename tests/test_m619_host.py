@@ -37,7 +37,7 @@ def test_gzip_web():
     print(f"[PASS] Host Test 1: g7615_web_gz.h valid gzip ({gz_len} B -> {raw_len} B UTF-8 HTML)")
 
 
-def test_uimage_7point(path, expect_name, markers=(), forbidden=()):
+def test_uimage_7point(path, expect_name, markers=(), forbidden=(), expect_ip=(192, 168, 113, 1)):
     data = path.read_bytes()
     assert len(data) == 262144
     magic, hcrc, ts, dsize, load, ep, dcrc, os_t, arch, itype, comp = struct.unpack(">IIIIIIIBBBB", data[:32])
@@ -57,7 +57,7 @@ def test_uimage_7point(path, expect_name, markers=(), forbidden=()):
     assert len(rec_matches) == 1, f"expected 1 G7615IP record, found {len(rec_matches)}"
     off = 64 + rec_matches[0]
     ip = list(data[off + 8 : off + 12])
-    assert ip == [192, 168, 113, 1], f"unexpected default IP {ip}"
+    assert ip == list(expect_ip), f"unexpected default IP {ip} (want {list(expect_ip)})"
     for marker in markers:
         assert marker in payload, f"{path.name}: missing expected marker {marker!r}"
     for marker in forbidden:
@@ -122,6 +122,13 @@ def test_g7615a_source_support():
     assert 'CONFIG_DEFAULT_DEVICE_TREE="zx279132-g7615a"' in defcfg
     assert 'CONFIG_SYS_PROMPT="G7615A-Boot> "' in defcfg
 
+    g7615a_hdr = (ROOT / "uboot-overlay/include/configs/zte_g7615a.h").read_text(encoding="utf-8")
+    assert 'ipaddr=192.168.1.1' in g7615a_hdr and 'serverip=192.168.1.108' in g7615a_hdr
+    g7615_v1_hdr = (ROOT / "uboot-overlay/include/configs/zte_g7615_v1.h").read_text(encoding="utf-8")
+    assert 'ipaddr=192.168.113.1' in g7615_v1_hdr and 'serverip=192.168.113.108' in g7615_v1_hdr
+    assert 'SYZYGY_DEFAULT_RECOVERY_IP_STR' in cfg and '"192.168.1.1"' in cfg
+    assert '"192.168.113.1"' in cfg
+
     dts = (ROOT / "uboot-overlay/arch/arm/dts/zx279132-g7615a.dts").read_text(encoding="utf-8")
     assert 'model = "ZTE G7615A (ZX279132)";' in dts
     assert '"zte,g7615a-m6"' in dts
@@ -146,6 +153,7 @@ def test_g7615a_source_support():
     assert 'led_74hc595_set_mask' in led
 
     httpd = (ROOT / "uboot-overlay/board/zte/zx279132_g7615/g7615_httpd.c").read_text(encoding="utf-8")
+    assert 'SYZYGY_DEFAULT_RECOVERY_IP_STR' in httpd
     for fname in ("g7615a-mtd1-uboot.bin", "g7615a-mtd3-paramtag.bin", "g7615a-wlan-cu-ct.bin",
                   "g7615a-factory-13m.bin", "g7615a-m6-slot-768k.bin", "g7615a-part.bin", "g7615a-raw.bin"):
         assert fname in httpd, f"missing G7615A dump filename {fname}"
@@ -157,10 +165,13 @@ def test_g7615a_source_support():
     assert 'g7615a-universal-open-lan113-uimg' in build
     assert 'g7615a-install-uboot' in build
     assert 'BOARD_NAME="G7615A" BOARD_74HC595=1' in build
+    assert 'BOARD_DEFAULT_IP=192.168.1.1' in build
     bin_build = (ROOT / "installer/build-installer.sh").read_text(encoding="utf-8")
     assert 'SYZYGY_BOARD_NAME' in bin_build and 'SYZYGY_BOARD_74HC595' in bin_build
+    assert 'BOARD_DEFAULT_IP' in bin_build and 'SYZYGY_DEFAULT_RECOVERY_IP_STR' in bin_build
     inst = (ROOT / "installer/g7615-install-uboot.c").read_text(encoding="utf-8")
     assert 'SYZYGY_BOARD_NAME' in inst and 'SYZYGY_BOARD_74HC595' in inst
+    assert 'SYZYGY_DEFAULT_RECOVERY_IP_STR' in inst
     print("[PASS] Host Test 5: G7615A board profile, DTS, Kconfig, LED wiring, build pipeline & strings verified")
 
 
@@ -177,7 +188,7 @@ def test_installer_board_labels():
             "#endif\n",
             encoding="utf-8",
         )
-        for name, hc595 in (("G7615 V1", 0), ("G7615A", 1)):
+        for name, hc595, default_ip in (("G7615 V1", 0, "192.168.113.1"), ("G7615A", 1, "192.168.1.1")):
             exe = tdir / f"installer-{hc595}"
             subprocess.run(
                 [
@@ -193,6 +204,7 @@ def test_installer_board_labels():
             res = subprocess.run([str(exe), "--help"], capture_output=True, text=True)
             out = res.stdout + res.stderr
             assert f"{name} One-Command Dual-Slot Undying U-Boot Installer" in out, out
+            assert f"--ip      {default_ip}" in out, out
     print("[PASS] Host Test 6: G7615 V1 & G7615A installer variants compile and report board identity")
 
 
@@ -226,6 +238,7 @@ if __name__ == "__main__":
             b"SOBS-1.0",
         ),
         (b"G7615 V1", b"VID=141", b"G7615-V1-M6"),
+        expect_ip=(192, 168, 1, 1),
     )
     test_cfg_pool_simulator()
     print("=== ALL M6.19 HOST UNIT TESTS PASSED ===")

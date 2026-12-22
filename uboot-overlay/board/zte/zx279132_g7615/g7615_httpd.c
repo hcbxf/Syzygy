@@ -2326,7 +2326,7 @@ static int do_httpd(struct cmd_tbl *cmdtp, int flag, int argc,
 
 	ip_str = env_get("ipaddr");
 	if (!ip_str || !ip_str[0])
-		ip_str = "192.168.113.1";
+		ip_str = SYZYGY_DEFAULT_RECOVERY_IP_STR;
 	ip = string_to_ip(ip_str);
 	h->my_ip = ip.s_addr;
 	memcpy(ipb, &h->my_ip, 4);

@@ -160,7 +160,7 @@ If a user uploads a U-Boot `uImage` (`kind="UBOOT-UIMAGE"`):
 
 ## 7. HTTP Recovery API Contract
 
-Default recovery address: `http://192.168.113.1/` (or the board's configured `G7615IP` address, e.g. `192.168.188.1`).
+Default recovery address: `http://192.168.113.1/` on G7615 V1 and `http://192.168.1.1/` on G7615A (or the board's configured `G7615IP` address, e.g. `192.168.188.1`).
 
 | Method & Route | Description | Safety Gate |
 | :--- | :--- | :--- |

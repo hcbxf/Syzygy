@@ -7,6 +7,7 @@
 #
 # Optional environment:
 #   BOARD_NAME=G7615A BOARD_74HC595=1   build the G7615A-labelled variant
+#   BOARD_DEFAULT_IP=192.168.1.1        default recovery IP compiled into the variant
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,6 +17,7 @@ CC="${CROSS_COMPILE:-aarch64-linux-gnu-}gcc"
 STRIP="${CROSS_COMPILE:-aarch64-linux-gnu-}strip"
 BOARD_NAME="${BOARD_NAME:-G7615 V1}"
 BOARD_74HC595="${BOARD_74HC595:-0}"
+BOARD_DEFAULT_IP="${BOARD_DEFAULT_IP:-192.168.113.1}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/syzygy-installer.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -57,6 +59,7 @@ mkdir -p "$(dirname "$OUT_BIN")"
 "$CC" -static -Os -Wall -Wextra -Werror \
   -DSYZYGY_BOARD_NAME="\"${BOARD_NAME}\"" \
   -DSYZYGY_BOARD_74HC595="${BOARD_74HC595}" \
+  -DSYZYGY_DEFAULT_RECOVERY_IP_STR="\"${BOARD_DEFAULT_IP}\"" \
   -I"${WORK}" \
   -o "$OUT_BIN" \
   "${ROOT}/installer/g7615-install-uboot.c"
