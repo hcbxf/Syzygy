@@ -70,6 +70,18 @@ cd syzygy-uboot
 > ```bash
 > UBOOT_SRC=/path/to/u-boot-v2025.01 JOBS=4 ./scripts/build.sh
 > ```
+>
+> **本地加速编译**：安装 `ccache` 后运行 `USE_CCACHE=1 ./scripts/build.sh`（默认 `CCACHE_DIR=~/.cache/ccache`，上限 `500M`），重复编译可直接复用编译缓存。
+
+### 2.1 GitHub Actions 手动在线编译
+
+仓库内置 `.github/workflows/build-uboot.yml`，**仅支持手动触发**（不会在 push / pull_request 时自动运行）：
+
+1. 打开 GitHub 仓库的 **Actions** 页面；
+2. 左侧选择 **Build U-Boot (Manual)**；
+3. 点击 **Run workflow** 并确认。
+
+工作流会自动安装 ARM64 交叉编译依赖，缓存 `U-Boot v2025.01` 源码树与 `ccache` 编译缓存（通过 `USE_CCACHE=1` 启用），执行 `./scripts/build.sh` 编译 G7615 V1 与 G7615A，并将两份 uImage、两份安装器及 `SHA256SUMS` 作为 artifact（保留 30 天）上传下载。后续手动触发时会复用已缓存的源码克隆与编译对象，显著缩短构建时间。
 
 ### 3. 构建流水线与四份正式产物说明
 

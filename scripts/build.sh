@@ -16,6 +16,7 @@
 #   JOBS=4                               Parallel make jobs (default: min(nproc, 4))
 #   STAMP=YYYYMMDD                       Release date stamp (default: system date +%Y%m%d)
 #   SKIP_TESTS=1                         Skip host unit tests & zero-wear simulator
+#   USE_CCACHE=1                         Compile through ccache (CCACHE_DIR defaults to ~/.cache/ccache)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,6 +37,20 @@ for tool in "${CROSS_COMPILE}gcc" mkimage dtc bison flex python3 patch; do
     exit 1
   }
 done
+
+MAKE_FLAGS=(-C "$WORK_SRC" CROSS_COMPILE="$CROSS_COMPILE")
+if [ "${USE_CCACHE:-0}" -eq 1 ]; then
+  command -v ccache >/dev/null 2>&1 || {
+    echo "FATAL: USE_CCACHE=1 requires ccache" >&2
+    exit 1
+  }
+  export CCACHE_DIR="${CCACHE_DIR:-${HOME}/.cache/ccache}"
+  export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-500M}"
+  export CCACHE_COMPILERCHECK="${CCACHE_COMPILERCHECK:-content}"
+  mkdir -p "$CCACHE_DIR"
+  MAKE_FLAGS+=("CC=ccache ${CROSS_COMPILE}gcc")
+  echo "=== ccache enabled: CCACHE_DIR=${CCACHE_DIR}, max=${CCACHE_MAXSIZE} ==="
+fi
 
 mkdir -p "${ROOT}/build" "$OUT"
 
@@ -75,8 +90,8 @@ python3 "${ROOT}/scripts/gen_web_gz.py" "${ROOT}/web/index.html" "$WEB_GZ_H"
 echo "=== [4/7] Building mainline U-Boot 2025.01 (G7615 V1, M6.19-OPEN, -j${JOBS}) ==="
 rm -rf "$WORK_BLD"
 mkdir -p "$WORK_BLD"
-make -C "$WORK_SRC" O="$WORK_BLD" CROSS_COMPILE="$CROSS_COMPILE" zte_g7615_v1_defconfig
-make -C "$WORK_SRC" O="$WORK_BLD" CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" u-boot.bin
+make "${MAKE_FLAGS[@]}" O="$WORK_BLD" zte_g7615_v1_defconfig
+make "${MAKE_FLAGS[@]}" O="$WORK_BLD" -j"$JOBS" u-boot.bin
 
 cp "${WORK_BLD}/u-boot.bin" "${OUT}/m619-raw.bin"
 mkimage -A arm64 -O u-boot -T standalone -C none -a 0x81000000 -e 0x81000000 \
@@ -99,8 +114,8 @@ cp "$UIMG_LATEST" "$UIMG_DATED"
 echo "=== [5/7] Building mainline U-Boot 2025.01 (G7615A, M6.19-OPEN, -j${JOBS}) ==="
 rm -rf "$WORK_BLD_A"
 mkdir -p "$WORK_BLD_A"
-make -C "$WORK_SRC" O="$WORK_BLD_A" CROSS_COMPILE="$CROSS_COMPILE" zte_g7615a_defconfig
-make -C "$WORK_SRC" O="$WORK_BLD_A" CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" u-boot.bin
+make "${MAKE_FLAGS[@]}" O="$WORK_BLD_A" zte_g7615a_defconfig
+make "${MAKE_FLAGS[@]}" O="$WORK_BLD_A" -j"$JOBS" u-boot.bin
 
 cp "${WORK_BLD_A}/u-boot.bin" "${OUT}/g7615a-raw.bin"
 mkimage -A arm64 -O u-boot -T standalone -C none -a 0x81000000 -e 0x81000000 \

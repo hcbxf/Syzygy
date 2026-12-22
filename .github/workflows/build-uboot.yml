@@ -1,0 +1,89 @@
+name: Build U-Boot (Manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build G7615 V1 & G7615A
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Cache U-Boot v2025.01 source tree
+        uses: actions/cache@v6
+        with:
+          path: build/u-boot-src
+          key: uboot-src-v2025.01-${{ runner.os }}
+          restore-keys: |
+            uboot-src-${{ runner.os }}-
+
+      - name: Cache ccache compiler cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-v1-${{ runner.os }}-${{ hashFiles('uboot-overlay/**/*', 'scripts/**/*', 'web/index.html') }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-
+
+      - name: Install ARM64 cross-build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates git \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross linux-libc-dev-arm64-cross \
+            device-tree-compiler u-boot-tools bison flex \
+            ccache python3 patch bc libssl-dev
+
+      - name: Verify ARM64 static toolchain
+        run: |
+          cat >/tmp/arm64-toolchain-check.c <<'EOF'
+          #include <stdio.h>
+          #include <mtd/mtd-user.h>
+          int main(void) { return 0; }
+          EOF
+          aarch64-linux-gnu-gcc -static -Os /tmp/arm64-toolchain-check.c -o /tmp/arm64-toolchain-check
+
+      - name: Build G7615 V1 and G7615A U-Boot
+        env:
+          USE_CCACHE: "1"
+        run: |
+          ./scripts/build.sh
+
+      - name: Show ccache statistics
+        if: always()
+        run: |
+          ccache -s || true
+
+      - name: Show build outputs
+        run: |
+          ls -lh out/
+          cat out/SHA256SUMS
+
+      - name: Upload U-Boot artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: syzygy-uboot
+          path: |
+            out/m619-raw.bin
+            out/m619-unpadded.uimg
+            out/m619-universal-open-lan113-uimg.bin
+            out/m619-universal-open-lan113-uimg-*.bin
+            out/g7615-install-uboot
+            out/g7615-install-uboot-*
+            out/g7615a-raw.bin
+            out/g7615a-unpadded.uimg
+            out/g7615a-universal-open-lan113-uimg.bin
+            out/g7615a-universal-open-lan113-uimg-*.bin
+            out/g7615a-install-uboot
+            out/g7615a-install-uboot-*
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
